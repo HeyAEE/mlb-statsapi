@@ -94,4 +94,4 @@ print(mlb.notes("challenge_reviews"))
 
 GPL-3.0-or-later (same as the original project).
 
-Original work © Todd Roberts. Fork maintained by Adam (adam@motherduck.com).
+Original work © Todd Roberts. Fork maintained by Adam (HeyAEE).
