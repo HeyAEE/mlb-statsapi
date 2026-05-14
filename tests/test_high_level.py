@@ -177,3 +177,395 @@ def test_next_game_returns_none_when_no_games(mocker):
     mock_get.return_value = {"teams": [{"nextGameSchedule": {"dates": []}}]}
     result = mlb_statsapi.next_game(147)
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# player() / players() / free_agents() / player_game_stats() / player_changes()
+# ---------------------------------------------------------------------------
+
+
+def test_player_calls_person_endpoint(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"people": [{"id": 660271, "fullName": "Juan Soto"}]}
+    result = mlb_statsapi.player(660271)
+    endpoint = mock_get.call_args[0][0]
+    assert endpoint == "person"
+    assert result["id"] == 660271
+
+
+def test_player_passes_hydrate(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"people": [{"id": 1}]}
+    mlb_statsapi.player(1, hydrate="stats(group=hitting,type=season)")
+    params = mock_get.call_args[0][1]
+    assert "hydrate" in params
+
+
+def test_players_joins_ids(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"people": [{"id": 1}, {"id": 2}]}
+    result = mlb_statsapi.players([1, 2, 3])
+    params = mock_get.call_args[0][1]
+    assert params["personIds"] == "1,2,3"
+    assert len(result) == 2
+
+
+def test_free_agents_returns_list(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"freeAgents": [{"player": {"id": 1}}, {"player": {"id": 2}}]}
+    result = mlb_statsapi.free_agents()
+    assert mock_get.call_args[0][0] == "people_freeAgents"
+    assert len(result) == 2
+
+
+def test_free_agents_empty_response(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {}
+    result = mlb_statsapi.free_agents()
+    assert result == []
+
+
+def test_player_game_stats_returns_stats_list(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"stats": [{"type": {"displayName": "gameLog"}}]}
+    result = mlb_statsapi.player_game_stats(660271, 716463)
+    assert mock_get.call_args[0][0] == "person_stats"
+    assert len(result) == 1
+
+
+def test_player_changes_passes_timestamp(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"people": []}
+    mlb_statsapi.player_changes("2026-05-01T00:00:00Z")
+    params = mock_get.call_args[0][1]
+    assert params["updatedSince"] == "2026-05-01T00:00:00Z"
+
+
+# ---------------------------------------------------------------------------
+# team_info() / teams() / team_coaches() / team_affiliates()
+# team_alumni() / team_personnel()
+# ---------------------------------------------------------------------------
+
+
+def test_team_info_returns_first_team(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"teams": [{"id": 147, "name": "New York Yankees"}]}
+    result = mlb_statsapi.team_info(147)
+    assert mock_get.call_args[0][0] == "team"
+    assert result["id"] == 147
+
+
+def test_teams_passes_sportid(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"teams": []}
+    mlb_statsapi.teams(season=2026, sportId=11)
+    params = mock_get.call_args[0][1]
+    assert params["sportId"] == 11
+    assert params["season"] == 2026
+
+
+def test_team_coaches_uses_roster_key(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"roster": [{"person": {"fullName": "Aaron Boone"}, "job": "Manager"}]}
+    result = mlb_statsapi.team_coaches(147, season=2026)
+    assert mock_get.call_args[0][0] == "team_coaches"
+    assert result[0]["job"] == "Manager"
+
+
+def test_team_coaches_falls_back_to_coaches_key(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"coaches": [{"person": {"fullName": "Aaron Boone"}}]}
+    result = mlb_statsapi.team_coaches(147)
+    assert len(result) == 1
+
+
+def test_team_affiliates_passes_teamids(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"teams": [{"id": 4553}]}
+    result = mlb_statsapi.team_affiliates(147, season=2026)
+    params = mock_get.call_args[0][1]
+    assert params["teamIds"] == 147
+    assert len(result) == 1
+
+
+def test_team_alumni_passes_group(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"roster": []}
+    mlb_statsapi.team_alumni(147, season=2025, group="P")
+    params = mock_get.call_args[0][1]
+    assert params["group"] == "P"
+
+
+def test_team_personnel_returns_list(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"roster": [{"person": {"fullName": "Brian Cashman"}}]}
+    result = mlb_statsapi.team_personnel(147)
+    assert mock_get.call_args[0][0] == "team_personnel"
+    assert len(result) == 1
+
+
+# ---------------------------------------------------------------------------
+# team_stats_data() / hitting_streaks() / transactions()
+# ---------------------------------------------------------------------------
+
+
+def test_team_stats_data_calls_correct_endpoint(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"stats": [{"type": {"displayName": "season"}}]}
+    result = mlb_statsapi.team_stats_data(147, 2026, group="pitching")
+    assert mock_get.call_args[0][0] == "team_stats"
+    params = mock_get.call_args[0][1]
+    assert params["group"] == "pitching"
+    assert len(result) == 1
+
+
+def test_hitting_streaks_passes_required_params(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"streaks": []}
+    mlb_statsapi.hitting_streaks(season=2026, limit=20)
+    params = mock_get.call_args[0][1]
+    assert params["season"] == 2026
+    assert params["limit"] == 20
+    assert "streakType" in params
+    assert "streakSpan" in params
+
+
+def test_transactions_date_range(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"transactions": [{"id": "abc123"}]}
+    result = mlb_statsapi.transactions(startDate="2026-05-01", endDate="2026-05-07")
+    params = mock_get.call_args[0][1]
+    assert params["startDate"] == "2026-05-01"
+    assert params["endDate"] == "2026-05-07"
+    assert "date" not in params
+    assert result[0]["id"] == "abc123"
+
+
+def test_transactions_single_date(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"transactions": []}
+    mlb_statsapi.transactions(startDate="2026-05-01")
+    params = mock_get.call_args[0][1]
+    assert params["date"] == "2026-05-01"
+    assert "startDate" not in params
+
+
+def test_transactions_team_filter(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"transactions": []}
+    mlb_statsapi.transactions(startDate="2026-05-01", teamId=147)
+    params = mock_get.call_args[0][1]
+    assert params["teamId"] == 147
+
+
+def test_transactions_empty_response(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {}
+    result = mlb_statsapi.transactions(startDate="2026-01-01")
+    assert result == []
+
+
+# ---------------------------------------------------------------------------
+# play_by_play() / linescore_data() / win_probability() / context_metrics()
+# game_review_history() / home_run_derby()
+# ---------------------------------------------------------------------------
+
+
+def test_play_by_play_calls_correct_endpoint(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"allPlays": [], "scoringPlays": []}
+    result = mlb_statsapi.play_by_play(716463)
+    assert mock_get.call_args[0][0] == "game_playByPlay"
+    assert "allPlays" in result
+
+
+def test_linescore_data_returns_linescore_key(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"linescore": {"innings": [], "outs": 2}}
+    result = mlb_statsapi.linescore_data(716463)
+    assert mock_get.call_args[0][0] == "game_linescore"
+    assert "innings" in result
+
+
+def test_linescore_data_falls_back_to_full_response(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"innings": []}
+    result = mlb_statsapi.linescore_data(716463)
+    assert "innings" in result
+
+
+def test_win_probability_returns_list(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"winProbability": [{"homeTeamWinProbability": 0.55}]}
+    result = mlb_statsapi.win_probability(716463)
+    assert mock_get.call_args[0][0] == "game_winProbability"
+    assert result[0]["homeTeamWinProbability"] == 0.55
+
+
+def test_context_metrics_returns_dict(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"homeTeamWinProbability": 0.6, "awayTeamWinProbability": 0.4}
+    result = mlb_statsapi.context_metrics(716463)
+    assert mock_get.call_args[0][0] == "game_contextMetrics"
+    assert "homeTeamWinProbability" in result
+
+
+def test_game_review_history_uses_reviews_key(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"reviews": [{"reviewType": "MJ", "isOverturned": True}]}
+    result = mlb_statsapi.game_review_history(716463)
+    assert mock_get.call_args[0][0] == "game_review_history"
+    assert result[0]["reviewType"] == "MJ"
+
+
+def test_game_review_history_fallback_key(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"reviewHistory": [{"reviewType": "MF"}]}
+    result = mlb_statsapi.game_review_history(716463)
+    assert result[0]["reviewType"] == "MF"
+
+
+def test_home_run_derby_passes_bracket(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"bracket": {}}
+    mlb_statsapi.home_run_derby(716463, bracket=True)
+    params = mock_get.call_args[0][1]
+    assert params["bracket"] == "true"
+
+
+# ---------------------------------------------------------------------------
+# schedule_postseason() / tied_games()
+# ---------------------------------------------------------------------------
+
+
+def test_schedule_postseason_flattens_games(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"dates": [{"games": [{"gamePk": 1}, {"gamePk": 2}]}, {"games": [{"gamePk": 3}]}]}
+    result = mlb_statsapi.schedule_postseason(season=2026)
+    assert mock_get.call_args[0][0] == "schedule_postseason"
+    assert len(result) == 3
+
+
+def test_tied_games_flattens_games(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"dates": [{"games": [{"gamePk": 99}]}]}
+    result = mlb_statsapi.tied_games(season=2026)
+    assert mock_get.call_args[0][0] == "schedule_tied"
+    assert result[0]["gamePk"] == 99
+
+
+# ---------------------------------------------------------------------------
+# venue() / divisions() / seasons() / attendance()
+# ---------------------------------------------------------------------------
+
+
+def test_venue_returns_first_venue(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"venues": [{"id": 3313, "name": "Fenway Park"}]}
+    result = mlb_statsapi.venue(3313)
+    assert mock_get.call_args[0][0] == "venue"
+    assert result["name"] == "Fenway Park"
+
+
+def test_venue_empty_returns_empty_dict(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"venues": []}
+    result = mlb_statsapi.venue(9999)
+    assert result == {}
+
+
+def test_divisions_passes_sportid(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"divisions": [{"id": 200, "name": "AL West"}]}
+    result = mlb_statsapi.divisions(sportId=1)
+    assert mock_get.call_args[0][0] == "divisions"
+    assert len(result) == 1
+
+
+def test_seasons_passes_all_flag(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"seasons": [{"seasonId": "2026"}, {"seasonId": "2025"}]}
+    result = mlb_statsapi.seasons(sportId=1)
+    params = mock_get.call_args[0][1]
+    assert params["all"] is True
+    assert len(result) == 2
+
+
+def test_attendance_passes_teamid(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"records": [{"teamRecords": [], "totalAttendance": 2500000}]}
+    result = mlb_statsapi.attendance(teamId=147, season=2026)
+    params = mock_get.call_args[0][1]
+    assert params["teamId"] == 147
+    assert "totalAttendance" in result
+
+
+def test_attendance_empty_returns_empty_dict(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"records": []}
+    result = mlb_statsapi.attendance(teamId=147)
+    assert result == {}
+
+
+# ---------------------------------------------------------------------------
+# challenge_reviews() — 2026 differentiator
+# ---------------------------------------------------------------------------
+
+
+def test_challenge_reviews_calls_correct_endpoint(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"reviews": [{"reviewType": "MJ", "isOverturned": False}]}
+    result = mlb_statsapi.challenge_reviews(season=2026)
+    assert mock_get.call_args[0][0] == "challenge_reviews"
+    assert len(result) == 1
+
+
+def test_challenge_reviews_passes_is_overturned(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"reviews": []}
+    mlb_statsapi.challenge_reviews(season=2026, isOverturned=True)
+    params = mock_get.call_args[0][1]
+    assert params["isOverturned"] == "true"
+
+
+def test_challenge_reviews_falls_back_to_challenge_reviews_key(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"challengeReviews": [{"reviewType": "MF"}]}
+    result = mlb_statsapi.challenge_reviews(season=2026)
+    assert result[0]["reviewType"] == "MF"
+
+
+def test_challenge_reviews_empty_response(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {}
+    result = mlb_statsapi.challenge_reviews(season=2026)
+    assert result == []
+
+
+# ---------------------------------------------------------------------------
+# draft()
+# ---------------------------------------------------------------------------
+
+
+def test_draft_returns_picks(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"drafts": {"picks": [{"pickNumber": 1, "person": {"fullName": "Player A"}}]}}
+    result = mlb_statsapi.draft(year=2026)
+    assert mock_get.call_args[0][0] == "draft"
+    assert result[0]["pickNumber"] == 1
+
+
+def test_draft_passes_round_and_team(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"drafts": {"picks": []}}
+    mlb_statsapi.draft(year=2026, round=1, teamId=147)
+    params = mock_get.call_args[0][1]
+    assert params["round"] == 1
+    assert params["teamId"] == 147
+
+
+def test_draft_empty_response(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {}
+    result = mlb_statsapi.draft(year=2026)
+    assert result == []

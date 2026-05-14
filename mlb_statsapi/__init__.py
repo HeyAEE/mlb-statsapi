@@ -30,7 +30,7 @@ import requests
 
 from . import endpoints as _endpoints
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 BASE_URL: str = _endpoints.BASE_URL
 ENDPOINTS: dict[str, dict] = _endpoints.ENDPOINTS
@@ -1073,6 +1073,584 @@ def roster(
         for x in r["roster"]
     ]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Player / People
+# ---------------------------------------------------------------------------
+
+
+def player(
+    personId: int | str,
+    hydrate: str | None = None,
+) -> dict[str, Any]:
+    """Return biographical data for a single player.
+
+    Includes name, position, birthdate, debut date, bat side, pitch hand,
+    and active status.  Pass ``hydrate`` to pull in additional nested data
+    (e.g. ``"stats(group=hitting,type=season)"``).
+    """
+    params: dict[str, Any] = {"personId": personId}
+    if hydrate:
+        params["hydrate"] = hydrate
+    r = get("person", params)
+    return r["people"][0]
+
+
+def players(
+    personIds: list[int | str],
+    hydrate: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return biographical data for multiple players in one call.
+
+    Args:
+        personIds: List of MLB person IDs.
+        hydrate: Optional hydration string (same as :func:`player`).
+    """
+    params: dict[str, Any] = {"personIds": ",".join(str(p) for p in personIds)}
+    if hydrate:
+        params["hydrate"] = hydrate
+    r = get("people", params)
+    return r.get("people", [])
+
+
+def free_agents(
+    leagueId: int | str | None = None,
+    order: str | None = None,
+    season: int | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return the current free-agent list.
+
+    Args:
+        leagueId: Restrict to a specific league (103=AL, 104=NL).
+        order: Sort order — ``"asc"`` or ``"desc"``.
+        season: Season year; defaults to current.
+    """
+    params: dict[str, Any] = {}
+    if leagueId:
+        params["leagueId"] = leagueId
+    if order:
+        params["order"] = order
+    if season:
+        params["season"] = season
+    r = get("people_freeAgents", params)
+    return r.get("freeAgents", [])
+
+
+def player_game_stats(
+    personId: int | str,
+    gamePk: int | str,
+) -> list[dict[str, Any]]:
+    """Return a player's stats for a specific game.
+
+    Pass ``"current"`` as *gamePk* to get stats for the player's current
+    (in-progress) game.
+    """
+    r = get("person_stats", {"personId": personId, "gamePk": gamePk})
+    return r.get("stats", [])
+
+
+def player_changes(updatedSince: str) -> list[dict[str, Any]]:
+    """Return players whose records were updated after *updatedSince*.
+
+    Args:
+        updatedSince: ISO-8601 timestamp, e.g. ``"2026-05-01T00:00:00Z"``.
+    """
+    r = get("people_changes", {"updatedSince": updatedSince})
+    return r.get("people", [])
+
+
+# ---------------------------------------------------------------------------
+# Team / Organization
+# ---------------------------------------------------------------------------
+
+
+def team_info(
+    teamId: int | str,
+    season: int | str | None = None,
+    hydrate: str | None = None,
+) -> dict[str, Any]:
+    """Return details for a single team (name, venue, division, league, etc.)."""
+    params: dict[str, Any] = {"teamId": teamId}
+    if season:
+        params["season"] = season
+    if hydrate:
+        params["hydrate"] = hydrate
+    r = get("team", params)
+    return r["teams"][0]
+
+
+def teams(
+    season: int | str | None = None,
+    sportId: int = 1,
+    activeStatus: str = "Y",
+) -> list[dict[str, Any]]:
+    """Return all teams for a sport and season.
+
+    Args:
+        season: Season year; defaults to current.
+        sportId: 1=MLB, 11=AAA, 12=AA, etc.
+        activeStatus: ``"Y"`` (active), ``"N"`` (historical), or ``"B"`` (both).
+    """
+    params: dict[str, Any] = {"sportId": sportId, "activeStatus": activeStatus}
+    if season:
+        params["season"] = season
+    r = get("teams", params)
+    return r.get("teams", [])
+
+
+def team_coaches(
+    teamId: int | str,
+    season: int | str | None = None,
+    date: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return the coaching staff for a team.
+
+    Each dict includes ``person`` (id, fullName), ``job``, ``jobId``,
+    ``title``, and ``jerseyNumber``.
+    """
+    params: dict[str, Any] = {"teamId": teamId}
+    if season:
+        params["season"] = season
+    if date:
+        params["date"] = date
+    r = get("team_coaches", params)
+    return r.get("roster", r.get("coaches", []))
+
+
+def team_affiliates(
+    teamId: int | str,
+    season: int | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return the minor-league affiliates for a team."""
+    params: dict[str, Any] = {"teamIds": teamId}
+    if season:
+        params["season"] = season
+    r = get("teams_affiliates", params)
+    return r.get("teams", [])
+
+
+def team_alumni(
+    teamId: int | str,
+    season: int | str,
+    group: str = "Y",
+) -> list[dict[str, Any]]:
+    """Return alumni (former players) for a team and season.
+
+    Args:
+        group: ``"Y"`` = position players and pitchers, ``"P"`` = pitchers only,
+               ``"H"`` = hitters only.
+    """
+    r = get("team_alumni", {"teamId": teamId, "season": season, "group": group})
+    return r.get("roster", [])
+
+
+def team_personnel(
+    teamId: int | str,
+    date: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return non-playing personnel (front office, scouts, etc.) for a team."""
+    params: dict[str, Any] = {"teamId": teamId}
+    if date:
+        params["date"] = date
+    r = get("team_personnel", params)
+    return r.get("roster", [])
+
+
+# ---------------------------------------------------------------------------
+# Stats
+# ---------------------------------------------------------------------------
+
+
+def team_stats_data(
+    teamId: int | str,
+    season: int | str,
+    group: str = "hitting",
+    gameType: str = "R",
+) -> list[dict[str, Any]]:
+    """Return season stats for a team.
+
+    Args:
+        group: ``"hitting"``, ``"pitching"``, or ``"fielding"``.
+        gameType: ``"R"``=regular season, ``"P"``=postseason, ``"S"``=spring.
+    """
+    r = get("team_stats", {
+        "teamId": teamId,
+        "season": season,
+        "group": group,
+        "gameType": gameType,
+        "stats": "season",
+    })
+    return r.get("stats", [])
+
+
+def hitting_streaks(
+    season: int | str,
+    sportId: int = 1,
+    streakType: str = "hittingStreakOverall",
+    streakSpan: str = "currentStreakInSeason",
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Return active or notable hitting streaks.
+
+    Args:
+        streakType: One of ``hittingStreakOverall``, ``hittingStreakHome``,
+            ``hittingStreakAway``, ``onBaseOverall``, ``onBaseHome``,
+            ``onBaseAway``.
+        streakSpan: One of ``career``, ``season``, ``currentStreak``,
+            ``currentStreakInSeason``, ``notable``, ``notableInSeason``.
+        limit: Max results to return.
+    """
+    r = get("stats_streaks", {
+        "streakType": streakType,
+        "streakSpan": streakSpan,
+        "season": season,
+        "sportId": sportId,
+        "limit": limit,
+    })
+    return r.get("streaks", [])
+
+
+def transactions(
+    startDate: str,
+    endDate: str | None = None,
+    teamId: int | str | None = None,
+    playerId: int | str | None = None,
+    sportId: int = 1,
+) -> list[dict[str, Any]]:
+    """Return player transactions (signings, trades, DFAs, IL moves, etc.).
+
+    The API requires at least one of: a date range (``startDate`` +
+    ``endDate``), ``teamId``, or ``playerId``.  When only ``startDate`` is
+    provided it is used as a single-day filter.
+
+    Each returned dict includes ``id``, ``typeCode``, ``typeDesc``, ``date``,
+    ``effectiveDate``, and (when applicable) ``person`` and ``teams`` keys.
+
+    Args:
+        startDate: Start of date range (``YYYY-MM-DD``).
+        endDate: End of date range; if omitted, ``startDate`` is used as
+            a single-day query.
+        teamId: Filter to a specific team's transactions.
+        playerId: Filter to a specific player's transactions.
+        sportId: Sport (default 1 = MLB).
+    """
+    params: dict[str, Any] = {"sportId": sportId}
+    if teamId:
+        params["teamId"] = teamId
+    if playerId:
+        params["playerId"] = playerId
+    if endDate:
+        params["startDate"] = startDate
+        params["endDate"] = endDate
+    else:
+        params["date"] = startDate
+    r = get("transactions", params)
+    return r.get("transactions", [])
+
+
+# ---------------------------------------------------------------------------
+# Game data
+# ---------------------------------------------------------------------------
+
+
+def play_by_play(
+    gamePk: int | str,
+    timecode: str | None = None,
+) -> dict[str, Any]:
+    """Return the full play-by-play data for a game.
+
+    The response contains ``allPlays``, ``currentPlay``, and
+    ``scoringPlays`` keys.  Each play in ``allPlays`` includes pitch
+    sequences, runner movements, and (2026+) ball/strike challenge data
+    under ``playEvents[*].pitchData.review``.
+    """
+    params: dict[str, Any] = {"gamePk": gamePk}
+    if timecode:
+        params["timecode"] = timecode
+    return get("game_playByPlay", params)
+
+
+def linescore_data(
+    gamePk: int | str,
+    timecode: str | None = None,
+) -> dict[str, Any]:
+    """Return structured linescore data for a game.
+
+    Returns the raw ``linescore`` dict (innings, totals, outs, etc.).
+    For a human-readable text table use :func:`linescore` instead.
+    """
+    params: dict[str, Any] = {"gamePk": gamePk}
+    if timecode:
+        params["timecode"] = timecode
+    r = get("game_linescore", params)
+    return r.get("linescore", r)
+
+
+def win_probability(
+    gamePk: int | str,
+    timecode: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return the win probability series for a game.
+
+    Each dict in the list corresponds to a play and includes
+    ``homeTeamWinProbability``, ``awayTeamWinProbability``, and
+    ``homeTeamWinProbabilityAdded``.
+
+    For just the current win probability, prefer :func:`context_metrics`.
+    """
+    params: dict[str, Any] = {"gamePk": gamePk}
+    if timecode:
+        params["timecode"] = timecode
+    r = get("game_winProbability", params)
+    return r.get("winProbability", r if isinstance(r, list) else [])
+
+
+def context_metrics(
+    gamePk: int | str,
+    timecode: str | None = None,
+) -> dict[str, Any]:
+    """Return current-state context metrics for a game.
+
+    Includes live win probability, leverage index, and base-out state.
+    Lighter-weight than :func:`win_probability` (returns only current state,
+    not the full series).
+    """
+    params: dict[str, Any] = {"gamePk": gamePk}
+    if timecode:
+        params["timecode"] = timecode
+    return get("game_contextMetrics", params)
+
+
+def game_review_history(gamePk: int | str) -> list[dict[str, Any]]:
+    """Return all review/challenge decisions for a completed game (2026+).
+
+    Covers both field-play reviews (manager challenges) and ball/strike
+    challenges introduced in the 2026 Automated Ball-Strike (ABS) system.
+    For per-pitch challenge data embedded in the live feed, see
+    :func:`play_by_play`.
+    """
+    r = get("game_review_history", {"gamePk": gamePk})
+    return r.get("reviews", r.get("reviewHistory", []))
+
+
+def home_run_derby(
+    gamePk: int | str,
+    bracket: bool = False,
+    pool: bool = False,
+) -> dict[str, Any]:
+    """Return Home Run Derby data for an All-Star game.
+
+    Args:
+        bracket: Return bracket-round data.
+        pool: Return pool-round data.
+    """
+    params: dict[str, Any] = {"gamePk": gamePk}
+    if bracket:
+        params["bracket"] = "true"
+    if pool:
+        params["pool"] = "true"
+    return get("homeRunDerby", params)
+
+
+# ---------------------------------------------------------------------------
+# Schedule
+# ---------------------------------------------------------------------------
+
+
+def schedule_postseason(
+    season: int | str | None = None,
+    teamId: int | str | None = None,
+    sportId: int = 1,
+    gameTypes: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return postseason schedule records.
+
+    Returns a flat list of game dicts (same structure as :func:`schedule`).
+    """
+    params: dict[str, Any] = {"sportId": sportId}
+    if season:
+        params["season"] = season
+    if teamId:
+        params["teamId"] = teamId
+    if gameTypes:
+        params["gameTypes"] = gameTypes
+    r = get("schedule_postseason", params)
+    return [
+        game
+        for date_entry in r.get("dates", [])
+        for game in date_entry.get("games", [])
+    ]
+
+
+def tied_games(
+    season: int | str,
+    gameTypes: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return games that ended in a tie for a season."""
+    params: dict[str, Any] = {"season": season}
+    if gameTypes:
+        params["gameTypes"] = gameTypes
+    r = get("schedule_tied", params)
+    return [
+        game
+        for date_entry in r.get("dates", [])
+        for game in date_entry.get("games", [])
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Organization
+# ---------------------------------------------------------------------------
+
+
+def venue(
+    venueId: int | str,
+    season: int | str | None = None,
+    hydrate: str | None = None,
+) -> dict[str, Any]:
+    """Return details for a venue (name, location, capacity, surface, etc.)."""
+    params: dict[str, Any] = {"venueIds": venueId}
+    if season:
+        params["season"] = season
+    if hydrate:
+        params["hydrate"] = hydrate
+    r = get("venue", params)
+    venues = r.get("venues", [])
+    return venues[0] if venues else {}
+
+
+def divisions(
+    leagueId: int | str | None = None,
+    sportId: int = 1,
+    season: int | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return division records (name, abbreviation, league, sport)."""
+    params: dict[str, Any] = {"sportId": sportId}
+    if leagueId:
+        params["leagueId"] = leagueId
+    if season:
+        params["season"] = season
+    r = get("divisions", params)
+    return r.get("divisions", [])
+
+
+def seasons(sportId: int = 1) -> list[dict[str, Any]]:
+    """Return all historical and future seasons for a sport.
+
+    Each dict includes ``seasonId``, ``regularSeasonStartDate``,
+    ``regularSeasonEndDate``, and related date fields.
+    """
+    r = get("seasons", {"sportId": sportId, "all": True})
+    return r.get("seasons", [])
+
+
+def attendance(
+    teamId: int | str | None = None,
+    leagueId: int | str | None = None,
+    season: int | str | None = None,
+    gameType: str = "R",
+) -> dict[str, Any]:
+    """Return attendance data for a team or league.
+
+    Returns the first ``records`` entry which contains aggregated
+    attendance totals and a per-game breakdown in ``records[0].gameRecords``.
+
+    At least one of *teamId* or *leagueId* must be provided.
+    """
+    params: dict[str, Any] = {"gameType": gameType}
+    if teamId:
+        params["teamId"] = teamId
+    if leagueId:
+        params["leagueId"] = leagueId
+    if season:
+        params["season"] = season
+    r = get("attendance", params)
+    records = r.get("records", [])
+    return records[0] if records else {}
+
+
+# ---------------------------------------------------------------------------
+# 2026: Ball/Strike Challenge Reviews
+# ---------------------------------------------------------------------------
+
+
+def challenge_reviews(
+    season: int | str | None = None,
+    teamId: int | str | None = None,
+    gamePk: int | str | None = None,
+    reviewType: str | None = None,
+    isOverturned: bool | None = None,
+    startDate: str | None = None,
+    endDate: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return ball/strike challenge review decisions (2026+).
+
+    The Automated Ball-Strike (ABS) system introduced in 2026 allows
+    managers and batters/pitchers to challenge ball/strike calls.  This
+    endpoint returns the official review outcomes.
+
+    Args:
+        season: Season year to filter by.
+        teamId: Filter to a specific team's challenges.
+        gamePk: Filter to a specific game.
+        reviewType: ``"MJ"`` = manager challenge, ``"MF"`` = field play review.
+        isOverturned: ``True`` to return only overturned calls.
+        startDate: Start of date range (``YYYY-MM-DD``).
+        endDate: End of date range (``YYYY-MM-DD``).
+
+    Note:
+        Per-pitch challenge data is also embedded in the live game feed.
+        See :func:`play_by_play` — look for ``playEvents[*].pitchData.review``
+        when ``hasReview`` is ``True``.
+    """
+    params: dict[str, Any] = {}
+    if season:
+        params["season"] = season
+    if teamId:
+        params["teamId"] = teamId
+    if gamePk:
+        params["gamePk"] = gamePk
+    if reviewType:
+        params["reviewType"] = reviewType
+    if isOverturned is not None:
+        params["isOverturned"] = "true" if isOverturned else "false"
+    if startDate:
+        params["startDate"] = startDate
+    if endDate:
+        params["endDate"] = endDate
+    r = get("challenge_reviews", params)
+    return r.get("reviews", r.get("challengeReviews", []))
+
+
+# ---------------------------------------------------------------------------
+# Draft
+# ---------------------------------------------------------------------------
+
+
+def draft(
+    year: int | str,
+    round: int | str | None = None,
+    teamId: int | str | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Return draft picks for a given year.
+
+    Args:
+        year: Draft year (e.g. ``2026``).
+        round: Filter to a specific round.
+        teamId: Filter to picks by a specific team.
+        limit: Maximum number of results.
+    """
+    params: dict[str, Any] = {"year": year}
+    if round is not None:
+        params["round"] = round
+    if teamId:
+        params["teamId"] = teamId
+    if limit:
+        params["limit"] = limit
+    r = get("draft", params)
+    return r.get("drafts", {}).get("picks", [])
 
 
 def meta(type: str, fields: list[str] | None = None) -> dict[str, Any]:
