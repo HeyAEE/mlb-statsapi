@@ -367,7 +367,7 @@ def test_transactions_empty_response(mocker):
 
 # ---------------------------------------------------------------------------
 # play_by_play() / linescore_data() / win_probability() / context_metrics()
-# game_review_history() / home_run_derby()
+# home_run_derby()
 # ---------------------------------------------------------------------------
 
 
@@ -410,19 +410,176 @@ def test_context_metrics_returns_dict(mocker):
     assert "homeTeamWinProbability" in result
 
 
-def test_game_review_history_uses_reviews_key(mocker):
+def _make_field_feed(plays):
+    """Build a minimal live-feed dict with the given plays."""
+    return {"liveData": {"plays": {"allPlays": plays}}}
+
+
+def test_field_challenges_returns_reviewed_plays(mocker):
     mock_get = mocker.patch("mlb_statsapi.get")
-    mock_get.return_value = {"reviews": [{"reviewType": "MJ", "isOverturned": True}]}
-    result = mlb_statsapi.game_review_history(716463)
-    assert mock_get.call_args[0][0] == "game_review_history"
+    play = {
+        "atBatIndex": 16,
+        "about": {"inning": 2, "halfInning": "bottom", "startTime": "2026-06-09T23:11:00Z", "endTime": "2026-06-09T23:14:00Z"},
+        "matchup": {
+            "batter": {"id": 621493, "fullName": "Taylor Ward"},
+            "pitcher": {"id": 669302, "fullName": "Logan Gilbert"},
+        },
+        "result": {
+            "event": "Fielders Choice Out",
+            "description": "Orioles challenged (tag play), call upheld: Taylor Ward reaches on FC.",
+            "awayScore": 0,
+            "homeScore": 1,
+        },
+        "reviewDetails": {
+            "isOverturned": False,
+            "inProgress": False,
+            "reviewType": "MA",
+            "challengeTeamId": 110,
+        },
+    }
+    mock_get.return_value = _make_field_feed([play])
+    result = mlb_statsapi.field_challenges(824830)
+    assert mock_get.call_args[0][0] == "game"
+    assert len(result) == 1
+    c = result[0]
+    assert c["atBatIndex"] == 16
+    assert c["inning"] == 2
+    assert c["halfInning"] == "bottom"
+    assert c["event"] == "Fielders Choice Out"
+    assert c["reviewType"] == "MA"
+    assert c["isOverturned"] is False
+    assert c["challenger"] is None
+
+
+def test_field_challenges_skips_plays_without_review(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    play = {
+        "atBatIndex": 1,
+        "about": {"inning": 1, "halfInning": "top"},
+        "matchup": {},
+        "result": {"event": "Single"},
+    }
+    mock_get.return_value = _make_field_feed([play])
+    assert mlb_statsapi.field_challenges(824830) == []
+
+
+def test_field_challenges_includes_challenger_when_present(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    play = {
+        "atBatIndex": 57,
+        "about": {"inning": 7, "halfInning": "bottom"},
+        "matchup": {
+            "batter": {"id": 694212, "fullName": "Samuel Basallo"},
+            "pitcher": {"id": 695380, "fullName": "Alex Hoppe"},
+        },
+        "result": {"event": "Strikeout", "description": "Samuel Basallo challenged (pitch result), confirmed.", "awayScore": 4, "homeScore": 2},
+        "reviewDetails": {
+            "isOverturned": False,
+            "inProgress": False,
+            "reviewType": "MJ",
+            "challengeTeamId": 110,
+            "player": {"id": 694212, "fullName": "Samuel Basallo"},
+        },
+    }
+    mock_get.return_value = _make_field_feed([play])
+    result = mlb_statsapi.field_challenges(824830)
+    assert result[0]["challenger"]["fullName"] == "Samuel Basallo"
     assert result[0]["reviewType"] == "MJ"
 
 
-def test_game_review_history_fallback_key(mocker):
+def test_field_challenges_empty_game(mocker):
     mock_get = mocker.patch("mlb_statsapi.get")
-    mock_get.return_value = {"reviewHistory": [{"reviewType": "MF"}]}
-    result = mlb_statsapi.game_review_history(716463)
-    assert result[0]["reviewType"] == "MF"
+    mock_get.return_value = {"liveData": {"plays": {"allPlays": []}}}
+    assert mlb_statsapi.field_challenges(824830) == []
+
+
+def _make_live_feed(pitch_events):
+    """Build a minimal live-feed dict wrapping a single play with the given pitch events."""
+    return {
+        "liveData": {
+            "plays": {
+                "allPlays": [{
+                    "atBatIndex": 5,
+                    "about": {"inning": 3, "halfInning": "top"},
+                    "matchup": {
+                        "batter": {"id": 123, "fullName": "Test Batter"},
+                        "pitcher": {"id": 456, "fullName": "Test Pitcher"},
+                    },
+                    "playEvents": pitch_events,
+                }]
+            }
+        }
+    }
+
+
+def test_abs_challenges_returns_challenged_pitches(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    event = {
+        "isPitch": True,
+        "pitchNumber": 2,
+        "playId": "abc-123",
+        "startTime": "2026-06-09T22:00:00Z",
+        "count": {"balls": 1, "strikes": 1, "outs": 0},
+        "details": {
+            "call": {"code": "C", "description": "Called Strike"},
+            "type": {"code": "FF", "description": "Four-Seam Fastball"},
+            "hasReview": True,
+        },
+        "pitchData": {
+            "zone": 14,
+            "coordinates": {"pX": 0.85, "pZ": 2.1},
+        },
+        "reviewDetails": {
+            "isOverturned": True,
+            "inProgress": False,
+            "reviewType": "MJ",
+            "challengeTeamId": 147,
+            "player": {"id": 123, "fullName": "Test Batter"},
+        },
+    }
+    mock_get.return_value = _make_live_feed([event])
+    result = mlb_statsapi.abs_challenges(824830)
+    assert mock_get.call_args[0][0] == "game"
+    assert len(result) == 1
+    c = result[0]
+    assert c["atBatIndex"] == 5
+    assert c["inning"] == 3
+    assert c["halfInning"] == "top"
+    assert c["call"] == "Called Strike"
+    assert c["callCode"] == "C"
+    assert c["pitchType"] == "Four-Seam Fastball"
+    assert c["zone"] == 14
+    assert c["pX"] == 0.85
+    assert c["isOverturned"] is True
+    assert c["challenger"]["fullName"] == "Test Batter"
+
+
+def test_abs_challenges_skips_non_pitch_events(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    non_pitch = {
+        "isPitch": False,
+        "reviewDetails": {"isOverturned": False, "inProgress": False, "reviewType": "MA", "challengeTeamId": 147},
+    }
+    mock_get.return_value = _make_live_feed([non_pitch])
+    assert mlb_statsapi.abs_challenges(824830) == []
+
+
+def test_abs_challenges_skips_pitches_without_review(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    normal_pitch = {
+        "isPitch": True,
+        "pitchNumber": 1,
+        "details": {"call": {"code": "B", "description": "Ball"}, "hasReview": False},
+        "pitchData": {"zone": 13, "coordinates": {"pX": -1.0, "pZ": 1.5}},
+    }
+    mock_get.return_value = _make_live_feed([normal_pitch])
+    assert mlb_statsapi.abs_challenges(824830) == []
+
+
+def test_abs_challenges_empty_game(mocker):
+    mock_get = mocker.patch("mlb_statsapi.get")
+    mock_get.return_value = {"liveData": {"plays": {"allPlays": []}}}
+    assert mlb_statsapi.abs_challenges(824830) == []
 
 
 def test_home_run_derby_passes_bracket(mocker):
@@ -505,41 +662,6 @@ def test_attendance_empty_returns_empty_dict(mocker):
     mock_get.return_value = {"records": []}
     result = mlb_statsapi.attendance(teamId=147)
     assert result == {}
-
-
-# ---------------------------------------------------------------------------
-# challenge_reviews() — 2026 differentiator
-# ---------------------------------------------------------------------------
-
-
-def test_challenge_reviews_calls_correct_endpoint(mocker):
-    mock_get = mocker.patch("mlb_statsapi.get")
-    mock_get.return_value = {"reviews": [{"reviewType": "MJ", "isOverturned": False}]}
-    result = mlb_statsapi.challenge_reviews(season=2026)
-    assert mock_get.call_args[0][0] == "challenge_reviews"
-    assert len(result) == 1
-
-
-def test_challenge_reviews_passes_is_overturned(mocker):
-    mock_get = mocker.patch("mlb_statsapi.get")
-    mock_get.return_value = {"reviews": []}
-    mlb_statsapi.challenge_reviews(season=2026, isOverturned=True)
-    params = mock_get.call_args[0][1]
-    assert params["isOverturned"] == "true"
-
-
-def test_challenge_reviews_falls_back_to_challenge_reviews_key(mocker):
-    mock_get = mocker.patch("mlb_statsapi.get")
-    mock_get.return_value = {"challengeReviews": [{"reviewType": "MF"}]}
-    result = mlb_statsapi.challenge_reviews(season=2026)
-    assert result[0]["reviewType"] == "MF"
-
-
-def test_challenge_reviews_empty_response(mocker):
-    mock_get = mocker.patch("mlb_statsapi.get")
-    mock_get.return_value = {}
-    result = mlb_statsapi.challenge_reviews(season=2026)
-    assert result == []
 
 
 # ---------------------------------------------------------------------------

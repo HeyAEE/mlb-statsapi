@@ -1361,9 +1361,9 @@ def play_by_play(
     """Return the full play-by-play data for a game.
 
     The response contains ``allPlays``, ``currentPlay``, and
-    ``scoringPlays`` keys.  Each play in ``allPlays`` includes pitch
-    sequences, runner movements, and (2026+) ball/strike challenge data
-    under ``playEvents[*].pitchData.review``.
+    ``scoringPlays`` keys.  Each play in ``allPlays`` may include a
+    ``reviewDetails`` field at the play level (manager challenges on field
+    plays) and within individual ``playEvents`` (pitch-level challenges).
     """
     params: dict[str, Any] = {"gamePk": gamePk}
     if timecode:
@@ -1422,16 +1422,89 @@ def context_metrics(
     return get("game_contextMetrics", params)
 
 
-def game_review_history(gamePk: int | str) -> list[dict[str, Any]]:
-    """Return all review/challenge decisions for a completed game (2026+).
 
-    Covers both field-play reviews (manager challenges) and ball/strike
-    challenges introduced in the 2026 Automated Ball-Strike (ABS) system.
-    For per-pitch challenge data embedded in the live feed, see
-    :func:`play_by_play`.
+
+def field_challenges(gamePk: int | str) -> list[dict[str, Any]]:
+    """Return all field (play-level) manager challenges for a game.
+
+    Parses ``reviewDetails`` from plays in the live feed.  Each dict includes
+    the at-bat result, a human-readable ``description`` of the challenge
+    outcome, and whether the call was overturned.
     """
-    r = get("game_review_history", {"gamePk": gamePk})
-    return r.get("reviews", r.get("reviewHistory", []))
+    r = get("game", {"gamePk": gamePk})
+    all_plays = r.get("liveData", {}).get("plays", {}).get("allPlays", [])
+    results = []
+    for play in all_plays:
+        rd = play.get("reviewDetails")
+        if not rd:
+            continue
+        about = play.get("about", {})
+        matchup = play.get("matchup", {})
+        result = play.get("result", {})
+        results.append({
+            "atBatIndex": play.get("atBatIndex"),
+            "inning": about.get("inning"),
+            "halfInning": about.get("halfInning"),
+            "startTime": about.get("startTime"),
+            "endTime": about.get("endTime"),
+            "batter": matchup.get("batter"),
+            "pitcher": matchup.get("pitcher"),
+            "event": result.get("event"),
+            "description": result.get("description"),
+            "awayScore": result.get("awayScore"),
+            "homeScore": result.get("homeScore"),
+            "isOverturned": rd.get("isOverturned"),
+            "inProgress": rd.get("inProgress"),
+            "reviewType": rd.get("reviewType"),
+            "challengeTeamId": rd.get("challengeTeamId"),
+            "challenger": rd.get("player"),
+        })
+    return results
+
+
+def abs_challenges(gamePk: int | str) -> list[dict[str, Any]]:
+    """Return all ABS (ball/strike) pitch challenges for a game.
+
+    Parses ``reviewDetails`` from pitch events in the live feed.  Each dict
+    includes the original call, pitch location (``pX``/``pZ``), strike zone,
+    the challenging player, and whether the call was overturned.
+    """
+    r = get("game", {"gamePk": gamePk})
+    all_plays = r.get("liveData", {}).get("plays", {}).get("allPlays", [])
+    results = []
+    for play in all_plays:
+        about = play.get("about", {})
+        matchup = play.get("matchup", {})
+        for event in play.get("playEvents", []):
+            rd = event.get("reviewDetails")
+            if not rd or not event.get("isPitch"):
+                continue
+            details = event.get("details", {})
+            pitch_data = event.get("pitchData", {})
+            coords = pitch_data.get("coordinates", {})
+            results.append({
+                "atBatIndex": play.get("atBatIndex"),
+                "pitchNumber": event.get("pitchNumber"),
+                "playId": event.get("playId"),
+                "inning": about.get("inning"),
+                "halfInning": about.get("halfInning"),
+                "batter": matchup.get("batter"),
+                "pitcher": matchup.get("pitcher"),
+                "call": details.get("call", {}).get("description"),
+                "callCode": details.get("call", {}).get("code"),
+                "pitchType": details.get("type", {}).get("description"),
+                "pitchTypeCode": details.get("type", {}).get("code"),
+                "zone": pitch_data.get("zone"),
+                "pX": coords.get("pX"),
+                "pZ": coords.get("pZ"),
+                "startTime": event.get("startTime"),
+                "count": event.get("count"),
+                "isOverturned": rd.get("isOverturned"),
+                "inProgress": rd.get("inProgress"),
+                "challengeTeamId": rd.get("challengeTeamId"),
+                "challenger": rd.get("player"),
+            })
+    return results
 
 
 def home_run_derby(
@@ -1568,59 +1641,6 @@ def attendance(
     r = get("attendance", params)
     records = r.get("records", [])
     return records[0] if records else {}
-
-
-# ---------------------------------------------------------------------------
-# 2026: Ball/Strike Challenge Reviews
-# ---------------------------------------------------------------------------
-
-
-def challenge_reviews(
-    season: int | str | None = None,
-    teamId: int | str | None = None,
-    gamePk: int | str | None = None,
-    reviewType: str | None = None,
-    isOverturned: bool | None = None,
-    startDate: str | None = None,
-    endDate: str | None = None,
-) -> list[dict[str, Any]]:
-    """Return ball/strike challenge review decisions (2026+).
-
-    The Automated Ball-Strike (ABS) system introduced in 2026 allows
-    managers and batters/pitchers to challenge ball/strike calls.  This
-    endpoint returns the official review outcomes.
-
-    Args:
-        season: Season year to filter by.
-        teamId: Filter to a specific team's challenges.
-        gamePk: Filter to a specific game.
-        reviewType: ``"MJ"`` = manager challenge, ``"MF"`` = field play review.
-        isOverturned: ``True`` to return only overturned calls.
-        startDate: Start of date range (``YYYY-MM-DD``).
-        endDate: End of date range (``YYYY-MM-DD``).
-
-    Note:
-        Per-pitch challenge data is also embedded in the live game feed.
-        See :func:`play_by_play` — look for ``playEvents[*].pitchData.review``
-        when ``hasReview`` is ``True``.
-    """
-    params: dict[str, Any] = {}
-    if season:
-        params["season"] = season
-    if teamId:
-        params["teamId"] = teamId
-    if gamePk:
-        params["gamePk"] = gamePk
-    if reviewType:
-        params["reviewType"] = reviewType
-    if isOverturned is not None:
-        params["isOverturned"] = "true" if isOverturned else "false"
-    if startDate:
-        params["startDate"] = startDate
-    if endDate:
-        params["endDate"] = endDate
-    r = get("challenge_reviews", params)
-    return r.get("reviews", r.get("challengeReviews", []))
 
 
 # ---------------------------------------------------------------------------

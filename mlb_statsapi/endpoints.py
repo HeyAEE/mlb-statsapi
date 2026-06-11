@@ -92,33 +92,6 @@ ENDPOINTS: dict[str, dict] = {
         "note": "Call with no parameters to return a list of valid awardIds.",
     },
     # -------------------------------------------------------------------------
-    # Ball/strike challenges (2026+)
-    # Challenge review data is embedded in the live game feed (game endpoint).
-    # This endpoint returns official review decisions league-wide.
-    # -------------------------------------------------------------------------
-    "challenge_reviews": {
-        "url": BASE_URL + "{ver}/challengeReviews",
-        "path_params": {"ver": _VER_V1},
-        "query_params": [
-            "gamePk",
-            "teamId",
-            "reviewType",
-            "isOverturned",
-            "startDate",
-            "endDate",
-            "season",
-            "sportId",
-            "fields",
-        ],
-        "required_params": [[]],
-        "note": (
-            "2026+: Returns ball/strike challenge review decisions. "
-            "reviewType: 'MJ'=manager challenge, 'MF'=field play. "
-            "Per-pitch challenge data is also embedded in the game live feed under "
-            "liveData.plays.allPlays[*].pitchData.review."
-        ),
-    },
-    # -------------------------------------------------------------------------
     # Conferences
     # -------------------------------------------------------------------------
     "conferences": {
@@ -191,7 +164,6 @@ ENDPOINTS: dict[str, dict] = {
     },
     # -------------------------------------------------------------------------
     # Game — live feed (v1.1)
-    # Contains 2026 ABS/challenge data under liveData.plays.allPlays[*].pitchData.review
     # -------------------------------------------------------------------------
     "game": {
         "url": BASE_URL + "{ver}/game/{gamePk}/feed/live",
@@ -208,9 +180,9 @@ ENDPOINTS: dict[str, dict] = {
         "query_params": ["timecode", "hydrate", "fields"],
         "required_params": [[]],
         "note": (
-            "2026+: Per-pitch ball/strike challenge data is at "
-            "liveData.plays.allPlays[*].playEvents[*].pitchData.review "
-            "when hasReview=true."
+            "Review/challenge data is embedded at "
+            "liveData.plays.allPlays[*].reviewDetails (play level) and "
+            "liveData.plays.allPlays[*].playEvents[*].reviewDetails (pitch level)."
         ),
     },
     "game_diff": {
@@ -330,17 +302,6 @@ ENDPOINTS: dict[str, dict] = {
         },
         "query_params": ["timecode", "fields"],
         "required_params": [[]],
-    },
-    # 2026+: review history for a specific game (challenge overturns, ABS decisions)
-    "game_review_history": {
-        "url": BASE_URL + "{ver}/game/{gamePk}/reviewHistory",
-        "path_params": {
-            "ver": _VER_V1,
-            "gamePk": _team_id_path(),
-        },
-        "query_params": ["fields"],
-        "required_params": [[]],
-        "note": "2026+: Returns all review/challenge decisions for a completed game.",
     },
     "game_uniforms": {
         "url": BASE_URL + "{ver}/uniforms/game",

@@ -184,11 +184,6 @@ def test_all_endpoints_have_required_fields():
             f"{name}: each item in required_params must be a list"
 
 
-def test_new_2026_endpoints_present():
-    assert "challenge_reviews" in mlb_statsapi.ENDPOINTS
-    assert "game_review_history" in mlb_statsapi.ENDPOINTS
-
-
-def test_game_endpoint_has_2026_note():
+def test_game_endpoint_note_describes_review_fields():
     note = mlb_statsapi.ENDPOINTS["game"].get("note", "")
-    assert "2026" in note
+    assert "reviewDetails" in note
